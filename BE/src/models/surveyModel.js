@@ -1,3 +1,4 @@
+
 let surveys = [
   {
     id: 1,
@@ -26,10 +27,16 @@ let surveys = [
 ];
 
 exports.getAll = () => surveys;
+
 exports.add = (survey) => {
   surveys.push(survey);
   return survey;
 };
+
 exports.delete = (id) => {
-  surveys = surveys.filter((s) => s.id != id);
+  const initialLength = surveys.length;
+
+  surveys = surveys.filter((s) => String(s.id) !== String(id));
+
+  return surveys.length < initialLength;
 };

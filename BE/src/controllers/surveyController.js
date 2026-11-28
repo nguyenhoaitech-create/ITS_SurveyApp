@@ -1,11 +1,11 @@
+
 const surveyModel = require("../models/surveyModel");
 
 exports.getSurveys = (req, res) => {
   const surveys = surveyModel.getAll();
 
-  // Vá BUG-04: Xử lý phân trang
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 100;
+  const page = parseInt(req.query.page, 10) || 1;
+  const limit = parseInt(req.query.limit, 10) || 100;
 
   const startIndex = (page - 1) * limit;
   const endIndex = page * limit;
@@ -13,8 +13,8 @@ exports.getSurveys = (req, res) => {
 
   res.json({
     total: surveys.length,
-    page: page,
-    limit: limit,
+    page,
+    limit,
     data: paginatedSurveys,
   });
 };
@@ -26,6 +26,15 @@ exports.createSurvey = (req, res) => {
 };
 
 exports.deleteSurvey = (req, res) => {
-  surveyModel.delete(req.params.id);
-  res.json({ message: "Đã xóa thành công" });
+  const deleted = surveyModel.delete(req.params.id);
+
+  if (!deleted) {
+    return res.status(404).json({
+      error: "Không tìm thấy khảo sát",
+    });
+  }
+
+  return res.json({
+    message: "Đã xóa thành công",
+  });
 };
