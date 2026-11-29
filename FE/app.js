@@ -68,6 +68,12 @@ const trafficFlowConfig = {
   congested: { color: "#f44336", label: "Ùn tắc" },
 };
 
+const roadConditionConfig = {
+  good: { label: "Tốt" },
+  fair: { label: "Trung bình" },
+  poor: { label: "Kém" },
+  damaged: { label: "Hư hỏng" },
+};
 function initApp() {
   setTimeout(hideLoadingScreen, 500);
 
@@ -780,25 +786,28 @@ function handleMapClick(e) {
 
 async function handleAddSurveyPoint(event) {
   event.preventDefault();
+
   if (!currentPosition) {
     showToast("Vui lòng chọn vị trí trước!", "warning");
     return;
   }
+
   const name = document.getElementById("pointName").value.trim();
+
   if (!name) {
     showToast("Vui lòng nhập tên điểm!", "warning");
     return;
   }
 
   const surveyPoint = {
-    name: name,
+    name,
     category: document.getElementById("pointCategory").value,
     trafficFlow: document.getElementById("trafficFlow").value,
     roadCondition: document.getElementById("roadCondition").value,
-    laneCount: parseInt(document.getElementById("laneCount").value) || 2,
+    laneCount: parseInt(document.getElementById("laneCount").value, 10) || 2,
     description: document.getElementById("pointDescription").value.trim(),
-    lat: currentPosition.lat,
-    lng: currentPosition.lng,
+    lat: Number(currentPosition.lat),
+    lng: Number(currentPosition.lng),
     accuracy: currentPosition.accuracy,
     timestamp: new Date().toISOString(),
   };
@@ -808,17 +817,29 @@ async function handleAddSurveyPoint(event) {
       method: "POST",
       body: JSON.stringify(surveyPoint),
     });
-    const savedPoint = await res.json();
-    surveyPoints.push(savedPoint);
-    addSurveyMarker(savedPoint);
+
+    const responseData = await res.json();
+
+    if (!res.ok) {
+      throw new Error(
+        responseData.errors?.join(" ") ||
+        responseData.message ||
+        "Không thể lưu điểm khảo sát."
+      );
+    }
+
+    surveyPoints.push(responseData);
+    addSurveyMarker(responseData);
     updateSurveyPointsList();
     updateStatistics();
     updateCharts();
     updateQuickStats();
+
     document.getElementById("surveyForm").reset();
     showToast(`Đã thêm: ${name}`, "success");
-  } catch (e) {
-    showToast("Lỗi lưu điểm khảo sát", "error");
+  } catch (error) {
+    console.error("Lỗi lưu điểm khảo sát:", error);
+    showToast(error.message || "Lỗi lưu điểm khảo sát", "error");
   }
 }
 
@@ -834,62 +855,100 @@ function createMarkerIcon(category) {
 }
 
 function addSurveyMarker(point) {
-  const icon = createMarkerIcon(point.category);
-  const marker = L.marker([point.lat, point.lng], { icon }).addTo(map);
+  const lat = Number(point.lat);
+  const lng = Number(point.lng);
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+      lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    console.warn("Bo qua diem co toa do khong hop le:", point.id);
+    return;
+  }
+
   const config = categoryConfig[point.category] || categoryConfig["other"];
-  const flowConfig = trafficFlowConfig[point.trafficFlow];
+  const flowConfig = trafficFlowConfig[point.trafficFlow] || trafficFlowConfig["medium"];
+  const icon = createMarkerIcon(point.category);
+  const marker = L.marker([lat, lng], { icon }).addTo(map);
+
+  const name = escapeHtml(String(point.name || "Chưa có tên"));
+  const description = escapeHtml(String(point.description || "Không có mô tả"));
+  const laneCount = Number.isInteger(Number(point.laneCount)) ? Number(point.laneCount) : 2;
+  const timestamp = point.timestamp && !Number.isNaN(Date.parse(point.timestamp))
+    ? new Date(point.timestamp).toLocaleString("vi-VN")
+    : "Không rõ";
 
   const popupContent = `
-        <!-- Thêm data-testid động vào đây để Test Automation nhận diện (Fix ISS-FE-23) -->
-        <div style="min-width: 220px;" data-testid="marker-popup-${point.id}">
+    <div style="min-width: 220px;" data-testid="marker-popup-${point.id}">
+      <h3 style="margin: 0 0 8px 0; color: ${config.color};">
+        <i class="fas ${config.icon}"></i> ${name}
+      </h3>
+      <div style="margin-bottom: 8px;">
+        <span style="display: inline-block; padding: 2px 8px; background: ${config.color}; color: white; border-radius: 4px; font-size: 11px;">${config.label}</span>
+        <span style="display: inline-block; padding: 2px 8px; background: ${flowConfig.color}; color: ${point.trafficFlow === "medium" ? "#333" : "white"}; border-radius: 4px; font-size: 11px; margin-left: 4px;">Mật độ: ${flowConfig.label}</span>
+      </div>
+      <p style="margin: 0 0 8px 0; color: #666; font-size: 12px;">${description}</p>
+      <hr style="border: none; border-top: 1px solid #eee; margin: 8px 0;">
+      <p style="margin: 0; font-size: 11px; font-family: monospace; color: #888;">
+        📍 ${lat.toFixed(6)}, ${lng.toFixed(6)}<br>
+        🛣️ ${laneCount} làn | 🕐 ${timestamp}
+      </p>
+    </div>`;
 
-            <!-- Đã bọc escapeHTML cho Tên điểm (Fix ISS-FE-02) -->
-            <h3 style="margin: 0 0 8px 0; color: ${config.color};"><i class="fas ${config.icon}"></i> ${escapeHtml(point.name)}</h3>
-
-            <div style="margin-bottom: 8px;">
-                <span style="display: inline-block; padding: 2px 8px; background: ${config.color}; color: white; border-radius: 4px; font-size: 11px;">${config.label}</span>
-                <span style="display: inline-block; padding: 2px 8px; background: ${flowConfig.color}; color: ${point.trafficFlow === "medium" ? "#333" : "white"}; border-radius: 4px; font-size: 11px; margin-left: 4px;">Mật độ: ${flowConfig.label}</span>
-            </div>
-            <p style="margin: 0 0 8px 0; color: #666; font-size: 12px;">${point.description || "Không có mô tả"}</p>
-            <hr style="border: none; border-top: 1px solid #eee; margin: 8px 0;">
-            <p style="margin: 0; font-size: 11px; font-family: monospace; color: #888;">📍 ${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}<br>🛣️ ${point.laneCount} làn | 🕐 ${new Date(point.timestamp).toLocaleString("vi-VN")}</p>
-        </div>`;
   marker.bindPopup(popupContent);
   surveyMarkers.push({ id: point.id, marker });
 }
 
 function updateSurveyPointsList() {
   const container = document.getElementById("surveyPointsList");
-  const filterValue = document.getElementById("filterCategory").value;
+  const filterElement = document.getElementById("filterCategory");
+  const countElement = document.getElementById("pointCount");
 
-  let filteredPoints =
-    filterValue !== "all"
-      ? surveyPoints.filter((p) => p.category === filterValue)
-      : surveyPoints;
-  document.getElementById("pointCount").textContent = filteredPoints.length;
+  if (!container || !filterElement || !countElement) return;
+
+  const filterValue = filterElement.value;
+  const filteredPoints = filterValue !== "all"
+    ? surveyPoints.filter((p) => p.category === filterValue)
+    : surveyPoints;
+
+  countElement.textContent = filteredPoints.length;
 
   if (filteredPoints.length === 0) {
-    container.innerHTML =
-      '<p class="empty-message">Không có điểm khảo sát nào</p>';
+    container.innerHTML = '<p class="empty-message">Không có điểm khảo sát nào</p>';
     return;
   }
 
   let html = "";
+
   filteredPoints.forEach((point) => {
     const config = categoryConfig[point.category] || categoryConfig["other"];
+    const lat = Number(point.lat);
+    const lng = Number(point.lng);
+    const coordinates = Number.isFinite(lat) && Number.isFinite(lng)
+      ? `${lat.toFixed(4)}, ${lng.toFixed(4)}`
+      : "Chưa có tọa độ";
+
+    const safeName = escapeHtml(String(point.name || "Chưa có tên"));
+    const safeCategory = categoryConfig[point.category] ? point.category : "other";
+
     html += `
-            <div class="survey-item ${point.category}" data-id="${point.id}" data-testid="survey-item-${point.id}">
-                <div class="survey-item-icon" style="background: ${config.color};"><i class="fas ${config.icon}"></i></div>
-                <div class="survey-item-content">
-                    <div class="survey-item-name">${point.name}</div>
-                    <div class="survey-item-meta">${config.label} | ${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}</div>
-                </div>
-                <div class="survey-item-actions">
-                    <button class="btn-view" onclick="focusOnPoint(${point.id})" title="Xem" data-testid="btn-view-${point.id}"><i class="fas fa-eye"></i></button>
-                    <button class="btn-delete" onclick="deletePoint(${point.id})" title="Xóa" data-testid="btn-delete-${point.id}"><i class="fas fa-trash"></i></button>
-                </div>
-            </div>`;
+      <div class="survey-item ${safeCategory}" data-id="${point.id}" data-testid="survey-item-${point.id}">
+        <div class="survey-item-icon" style="background: ${config.color};">
+          <i class="fas ${config.icon}"></i>
+        </div>
+        <div class="survey-item-content">
+          <div class="survey-item-name">${safeName}</div>
+          <div class="survey-item-meta">${config.label} | ${coordinates}</div>
+        </div>
+        <div class="survey-item-actions">
+          <button class="btn-view" onclick="focusOnPoint(${Number(point.id)})" title="Xem" data-testid="btn-view-${point.id}">
+            <i class="fas fa-eye"></i>
+          </button>
+          <button class="btn-delete" onclick="deletePoint(${Number(point.id)})" title="Xóa" data-testid="btn-delete-${point.id}">
+            <i class="fas fa-trash"></i>
+          </button>
+        </div>
+      </div>`;
   });
+
   container.innerHTML = html;
 }
 
@@ -1355,7 +1414,7 @@ function exportCSV() {
       escapeCSV(p.name),
       categoryConfig[p.category]?.label || p.category,
       trafficFlowConfig[p.trafficFlow]?.label || p.trafficFlow,
-      p.roadCondition,
+      roadConditionConfig[p.roadCondition]?.label || p.roadCondition,
       p.laneCount,
       p.lat,
       p.lng,
@@ -1428,6 +1487,10 @@ function exportKML() {
 }
 
 function generateReport() {
+  if (surveyPoints.length === 0) {
+    showToast("Không có dữ liệu để lập báo cáo!", "warning");
+    return;
+  }
   const modal = document.getElementById("reportModal");
   const content = document.getElementById("reportContent");
   const categoryCounts = {};
@@ -1499,10 +1562,44 @@ function saveData() {
 async function loadData() {
   try {
     const response = await fetchWithAuth("/surveys?page=1&limit=100");
+
+    if (!response.ok) {
+      throw new Error(`Máy chủ trả về HTTP ${response.status}`);
+    }
+
     const result = await response.json();
 
-    surveyPoints = result.data;
+    if (!result || !Array.isArray(result.data)) {
+      throw new Error("Dữ liệu khảo sát từ máy chủ không đúng định dạng.");
+    }
+
+    surveyPoints = result.data.map((point) => ({
+      ...point,
+      name: typeof point.name === "string" && point.name.trim()
+        ? point.name.trim()
+        : "Chưa có tên",
+      category: categoryConfig[point.category] ? point.category : "other",
+      trafficFlow: trafficFlowConfig[point.trafficFlow] ? point.trafficFlow : "medium",
+      roadCondition: ["good", "fair", "poor", "damaged"].includes(point.roadCondition)
+        ? point.roadCondition
+        : "good",
+      lat: Number(point.lat),
+      lng: Number(point.lng),
+      laneCount: Number.isInteger(Number(point.laneCount)) &&
+        Number(point.laneCount) >= 1 && Number(point.laneCount) <= 10
+        ? Number(point.laneCount)
+        : 2,
+      description: typeof point.description === "string" ? point.description : "",
+      timestamp: point.timestamp || new Date().toISOString()
+    }));
+
+    surveyMarkers.forEach((item) => {
+      if (map && item.marker) map.removeLayer(item.marker);
+    });
+    surveyMarkers = [];
+
     surveyPoints.forEach((point) => addSurveyMarker(point));
+
     updateSurveyPointsList();
     updateStatistics();
     updateCharts();
@@ -1514,8 +1611,8 @@ async function loadData() {
       updateTripHistory();
     }
   } catch (error) {
-    console.error(error);
-    showToast("Lỗi lấy dữ liệu từ máy chủ", "error");
+    console.error("Lỗi tải hoặc xử lý dữ liệu khảo sát:", error);
+    showToast(error.message || "Không thể tải dữ liệu khảo sát", "error");
   }
 }
 
